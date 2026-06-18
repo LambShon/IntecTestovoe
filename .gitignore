@@ -1,0 +1,8 @@
+.env
+credentials.json
+.encryption_key
+database.sqlite
+bot.log
+__pycache__/
+.venv/
+*.pdf

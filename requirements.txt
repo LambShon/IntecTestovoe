@@ -1,0 +1,9 @@
+aiogram>=3.4.0
+python-dotenv>=1.0.1
+google-api-python-client>=2.124.0
+google-auth-oauthlib>=1.2.0
+google-auth>=2.29.0
+aiosqlite>=0.20.0
+APScheduler>=3.10.4
+aiohttp>=3.9.3
+cryptography>=42.0.0
