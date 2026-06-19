@@ -4,6 +4,7 @@ import sys
 import logging
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher
+from aiogram.types import BotCommand
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from aiohttp import web
 
@@ -46,13 +47,20 @@ async def main():
         sys.exit(1)
 
     bot = Bot(token=bot_token)
+    
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Авторизация и начало работы"),
+        BotCommand(command="calendars", description="Выбрать активный календарь"),
+        BotCommand(command="set_reminder", description="Настроить время напоминаний"),
+        BotCommand(command="history", description="История прошедших встреч")
+    ])
     dp = Dispatcher()
     dp.include_router(router)
 
     scheduler = AsyncIOScheduler()
-    scheduler.add_job(check_reminders, 'interval', minutes=5, args=[bot])
+    scheduler.add_job(check_reminders, 'interval', minutes=1, args=[bot])
     scheduler.start()
-    logger.info("Планировщик напоминаний запущен (интервал: 5 мин)")
+    logger.info("Планировщик напоминаний запущен (интервал: 1 мин)")
 
     port = int(os.getenv("OAUTH_PORT", "8080"))
     app = create_app(bot)
