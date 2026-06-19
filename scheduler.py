@@ -2,7 +2,6 @@ import logging
 import database
 import google_api
 from datetime import datetime, timezone
-import asyncio
 from aiogram import Bot
 
 logger = logging.getLogger(__name__)
@@ -19,9 +18,10 @@ async def check_reminders(bot: Bot):
         telegram_id = user["telegram_id"]
         reminder_minutes = user["reminder_minutes"]
         creds = user["credentials"]
+        calendar_id = user.get("calendar_id", "primary")
         
         try:
-            events = google_api.get_upcoming_events(creds, max_results=5)
+            events = google_api.get_upcoming_events(creds, max_results=15, calendar_id=calendar_id)
         except Exception as e:
             logger.error("Ошибка получения событий для пользователя %s: %s", telegram_id, e)
             continue
@@ -32,12 +32,17 @@ async def check_reminders(bot: Bot):
             
             start_str = start_info.get('dateTime')
             if not start_str:
-                # All-day event
+                logger.debug("Событие '%s' пропущено (событие на весь день)", event.get("summary", "Без названия"))
                 continue
                 
             start_time = parse_iso_datetime(start_str)
             time_diff = start_time - now
             minutes_until_start = int(time_diff.total_seconds() / 60)
+            
+            if minutes_until_start < 0:
+                continue
+                
+            logger.debug("Событие '%s', осталось минут: %d (настройка: %d)", event.get("summary", "Без названия"), minutes_until_start, reminder_minutes)
             
             if 0 <= minutes_until_start <= reminder_minutes:
                 if not await database.is_event_notified(telegram_id, event_id):

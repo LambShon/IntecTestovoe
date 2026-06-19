@@ -14,7 +14,8 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS users (
                 telegram_id INTEGER PRIMARY KEY,
                 reminder_minutes INTEGER DEFAULT 15,
-                credentials TEXT
+                credentials TEXT,
+                calendar_id TEXT DEFAULT 'primary'
             )
         ''')
         await db.execute('''
@@ -26,11 +27,17 @@ async def init_db():
             )
         ''')
         await db.commit()
+
+        try:
+            await db.execute("ALTER TABLE users ADD COLUMN calendar_id TEXT DEFAULT 'primary'")
+            await db.commit()
+        except aiosqlite.OperationalError:
+            pass
     logger.info("База данных инициализирована")
 
 async def get_user(telegram_id: int):
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT reminder_minutes, credentials FROM users WHERE telegram_id = ?", (telegram_id,)) as cursor:
+        async with db.execute("SELECT reminder_minutes, credentials, calendar_id FROM users WHERE telegram_id = ?", (telegram_id,)) as cursor:
             row = await cursor.fetchone()
             if row:
                 creds = None
@@ -40,7 +47,7 @@ async def get_user(telegram_id: int):
                     except Exception:
                         logger.warning("Не удалось расшифровать токены пользователя %s (возможно, старый формат)", telegram_id)
                         creds = json.loads(row[1])
-                return {"reminder_minutes": row[0], "credentials": creds}
+                return {"reminder_minutes": row[0], "credentials": creds, "calendar_id": row[2] if len(row) > 2 else 'primary'}
             return None
 
 async def add_or_update_user(telegram_id: int):
@@ -68,7 +75,7 @@ async def save_credentials(telegram_id: int, creds_dict: dict):
 
 async def get_all_authenticated_users():
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT telegram_id, reminder_minutes, credentials FROM users WHERE credentials IS NOT NULL") as cursor:
+        async with db.execute("SELECT telegram_id, reminder_minutes, credentials, calendar_id FROM users WHERE credentials IS NOT NULL") as cursor:
             rows = await cursor.fetchall()
             result = []
             for r in rows:
@@ -77,7 +84,7 @@ async def get_all_authenticated_users():
                 except Exception:
                     logger.warning("Не удалось расшифровать токены пользователя %s, пропуск", r[0])
                     continue
-                result.append({"telegram_id": r[0], "reminder_minutes": r[1], "credentials": creds})
+                result.append({"telegram_id": r[0], "reminder_minutes": r[1], "credentials": creds, "calendar_id": r[3] if len(r) > 3 else 'primary'})
             return result
 
 async def is_event_notified(telegram_id: int, event_id: str) -> bool:
@@ -91,3 +98,9 @@ async def mark_event_notified(telegram_id: int, event_id: str):
         await db.execute("INSERT OR IGNORE INTO reminders (event_id, telegram_id) VALUES (?, ?)", (event_id, telegram_id))
         await db.commit()
     logger.debug("Событие %s для пользователя %s помечено как отправленное", event_id, telegram_id)
+
+async def set_calendar_id(telegram_id: int, calendar_id: str):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE users SET calendar_id = ? WHERE telegram_id = ?", (calendar_id, telegram_id))
+        await db.commit()
+    logger.info("Пользователь %s выбрал календарь %s", telegram_id, calendar_id)
