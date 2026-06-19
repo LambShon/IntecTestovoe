@@ -14,10 +14,6 @@ from scheduler import check_reminders
 
 load_dotenv()
 
-# ─── Настройка логирования ───────────────────────────────────────────────
-# Логи пишутся одновременно в файл bot.log И в консоль.
-# Уровень INFO: фиксируются все ключевые события (старт, авторизация, отправка).
-# Уровень DEBUG (в файле): дополнительно — каждая проверка планировщика.
 LOG_FORMAT = "%(asctime)s | %(levelname)-7s | %(name)-18s | %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -32,7 +28,7 @@ logging.basicConfig(
         logging.StreamHandler(sys.stdout),
     ]
 )
-# Уменьшаем шум от сторонних библиотек
+
 logging.getLogger("aiogram").setLevel(logging.WARNING)
 logging.getLogger("aiohttp").setLevel(logging.WARNING)
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
@@ -40,8 +36,6 @@ logging.getLogger("googleapiclient").setLevel(logging.WARNING)
 logging.getLogger("google.auth").setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
-
-# ─── Главная функция ─────────────────────────────────────────────────────
 
 async def main():
     await database.init_db()
@@ -56,12 +50,12 @@ async def main():
     dp.include_router(router)
 
     scheduler = AsyncIOScheduler()
-    scheduler.add_job(check_reminders, 'interval', minutes=1, args=[bot])
+    scheduler.add_job(check_reminders, 'interval', minutes=5, args=[bot])
     scheduler.start()
-    logger.info("Планировщик напоминаний запущен (интервал: 1 мин)")
+    logger.info("Планировщик напоминаний запущен (интервал: 5 мин)")
 
     port = int(os.getenv("OAUTH_PORT", "8080"))
-    app = create_app()
+    app = create_app(bot)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, '0.0.0.0', port)

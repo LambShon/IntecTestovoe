@@ -29,24 +29,34 @@ def get_oauth_flow(state=None):
 
 # Кэш для хранения объектов Flow между генерацией ссылки и коллбеком (для PKCE verifier)
 flows_cache = {}
+# Кэш для привязки случайного state к telegram_id (защита от CSRF)
+auth_sessions = {}
 
 def get_auth_url(telegram_id: int) -> str:
-    state = str(telegram_id)
+    import uuid
+    state = str(uuid.uuid4())
     flow = get_oauth_flow(state=state)
     auth_url, _ = flow.authorization_url(prompt='consent', access_type='offline')
     flows_cache[state] = flow
-    logger.info("Сгенерирована ссылка авторизации для пользователя %s", telegram_id)
+    auth_sessions[state] = telegram_id
+    logger.info("Сгенерирована ссылка авторизации для пользователя %s (state=%s)", telegram_id, state)
     return auth_url
 
-def exchange_code(code: str, state: str) -> dict:
+def exchange_code(code: str, state: str) -> tuple[int, dict]:
     flow = flows_cache.pop(state, None)
+    telegram_id = auth_sessions.pop(state, None)
+    
+    if not telegram_id:
+        raise ValueError("Недействительный или устаревший state (CSRF токен)")
+        
     if not flow:
         logger.warning("Flow не найден в кэше для state=%s, создаём новый", state)
         flow = get_oauth_flow(state=state)
+        
     flow.fetch_token(code=code)
     creds = flow.credentials
-    logger.info("Токены успешно получены для пользователя (state=%s)", state)
-    return {
+    logger.info("Токены успешно получены для пользователя %s", telegram_id)
+    return telegram_id, {
         'token': creds.token,
         'refresh_token': creds.refresh_token,
         'token_uri': creds.token_uri,
@@ -73,31 +83,48 @@ def get_calendar_service(creds_dict: dict):
             return None
     return build('calendar', 'v3', credentials=creds)
 
-def get_upcoming_events(creds_dict: dict, max_results=10):
+def get_upcoming_events(creds_dict: dict, max_results=10, calendar_id='primary'):
     service = get_calendar_service(creds_dict)
     if not service:
         return []
     now = datetime.datetime.utcnow().isoformat() + 'Z'
-    events_result = service.events().list(
-        calendarId='primary', timeMin=now,
-        maxResults=max_results, singleEvents=True,
-        orderBy='startTime').execute()
-    events = events_result.get('items', [])
+    try:
+        events_result = service.events().list(
+            calendarId=calendar_id, timeMin=now,
+            maxResults=max_results, singleEvents=True,
+            orderBy='startTime').execute()
+        events = events_result.get('items', [])
+    except Exception as e:
+        logger.error("Ошибка получения предстоящих событий: %s", e)
+        events = []
     logger.debug("Получено %d предстоящих событий", len(events))
     return events
 
-def get_past_events(creds_dict: dict, max_results=10):
+def get_past_events(creds_dict: dict, max_results=10, calendar_id='primary'):
     service = get_calendar_service(creds_dict)
     if not service:
         return []
     now = datetime.datetime.utcnow()
-    # Fetch events from the last 30 days to find recent past events
     time_min = (now - datetime.timedelta(days=30)).isoformat() + 'Z'
     now_iso = now.isoformat() + 'Z'
-    events_result = service.events().list(
-        calendarId='primary', timeMin=time_min, timeMax=now_iso,
-        singleEvents=True, orderBy='startTime').execute()
-    events = events_result.get('items', [])
+    try:
+        events_result = service.events().list(
+            calendarId=calendar_id, timeMin=time_min, timeMax=now_iso,
+            singleEvents=True, orderBy='startTime').execute()
+        events = events_result.get('items', [])
+    except Exception as e:
+        logger.error("Ошибка получения прошедших событий: %s", e)
+        events = []
     logger.debug("Получено %d прошедших событий", len(events))
-    # Sort descending by start time and take max_results
     return sorted(events, key=lambda x: x['start'].get('dateTime', x['start'].get('date')), reverse=True)[:max_results]
+
+def get_calendar_list(creds_dict: dict):
+    service = get_calendar_service(creds_dict)
+    if not service:
+        return []
+    try:
+        calendars_result = service.calendarList().list().execute()
+        return calendars_result.get('items', [])
+    except Exception as e:
+        logger.error("Ошибка получения списка календарей: %s", e)
+        return []
